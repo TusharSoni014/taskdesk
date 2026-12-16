@@ -53,6 +53,13 @@ test('archivePage: limits and search', () => {
   assert.equal(matches(task('ab12', { title: 'X' }), 'AB12'), true);
 });
 
+test("archive search: the Turkish İ and ı read as i, as in the web's task search", () => {
+  const izmir = task('tr1', { status: 'archived', archivedAt: 1, title: 'İzmir office move' });
+  for (const q of ['izmir', 'IZMIR', 'İzmir', 'office izmir']) assert.equal(matches(izmir, q), true, q);
+  assert.equal(matches(task('tr2', { title: 'Kapı numarası' }), 'kapi'), true);
+  assert.deepEqual(archivePage([izmir], { q: 'izmir' }).tasks.map((t) => t.id), ['tr1']);
+});
+
 test('parseCursor: only its own shape', () => {
   assert.deepEqual(parseCursor('12_ab'), { time: 12, id: 'ab' });
   assert.equal(parseCursor('x_ab'), null);

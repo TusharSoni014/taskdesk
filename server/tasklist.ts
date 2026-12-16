@@ -6,6 +6,7 @@
 
 import type { Task } from './store.ts';
 import { HEAVY } from '../web/tasksync.ts';
+import { fold } from '../web/find.ts';
 
 export { HEAVY };
 
@@ -54,8 +55,9 @@ export const MAX_PAGE = 200;
 
 export type ArchivePage<T> = { tasks: T[]; /** The cursor of the next page, null at the end. */ next: string | null; /** How many tasks the archive holds (matching `q`). */ total?: number };
 
-/** The words of a search, lower case. */
-const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
+/** The words of a search, folded as the web's task search folds them (`fold` in web/find.ts): lower case, and the
+ *  Turkish İ and ı as i, so "izmir" finds "İzmir" (plain lower case makes İ an i with a combining dot). */
+const words = (q: string) => fold(q).split(/\s+/).filter(Boolean);
 
 /** Every word somewhere in the task's title, prompt, brief, folder or id. */
 export function matches(t: Pick<Task, 'id' | 'title' | 'prompt' | 'cwd'> & { brief?: string }, q: string): boolean {
@@ -63,7 +65,7 @@ export function matches(t: Pick<Task, 'id' | 'title' | 'prompt' | 'cwd'> & { bri
 }
 
 function matchesWords(t: Pick<Task, 'id' | 'title' | 'prompt' | 'cwd'> & { brief?: string }, terms: string[]): boolean {
-  const hay = `${t.title ?? ''} ${t.prompt ?? ''} ${t.brief ?? ''} ${t.cwd ?? ''} ${t.id}`.toLowerCase();
+  const hay = fold(`${t.title ?? ''} ${t.prompt ?? ''} ${t.brief ?? ''} ${t.cwd ?? ''} ${t.id}`);
   return terms.every((w) => hay.includes(w));
 }
 
