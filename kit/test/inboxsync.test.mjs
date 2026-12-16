@@ -127,6 +127,13 @@ test('decodeWords: RFC 2047 encoded-words in header values read as text', () => 
   assert.equal(s.decodeWords('=?UTF-8?Q?J=C3=BCrgen?= =?UTF-8?Q?_M=C3=BCller?='), 'Jürgen Müller')
   assert.equal(s.decodeWords('=?windows-1252?Q?Andr=E9?='), 'André')
   assert.equal(s.decodeWords('=?Shift_JIS?B?k/qWew==?='), '日本')
+  // A letter split across two adjacent words in the same charset reads whole, not as two replacement marks.
+  assert.equal(s.decodeWords('=?UTF-8?B?R3LD?= =?UTF-8?B?vMOfZSBhdXMgS8O2bG4=?='), 'Grüße aus Köln')
+  assert.equal(s.decodeWords('=?UTF-8?Q?Gr=C3?= =?UTF-8?Q?=BC=C3=9Fe?='), 'Grüße')
+  // Words in two charsets next to each other still read each in its own.
+  assert.equal(s.decodeWords('=?ISO-8859-1?Q?Andr=E9?= =?UTF-8?Q?_M=C3=BCller?='), 'André Müller')
+  // A malformed word between two good ones stays as it came, with the spaces around it.
+  assert.equal(s.decodeWords('=?UTF-8?Q?a?= =?UTF-8?X?b?= =?UTF-8?Q?c?='), 'a =?UTF-8?X?b?= c')
   // Plain text, a charset we do not read and a malformed word stay as they came.
   assert.equal(s.decodeWords('Jane <j@example.com>'), 'Jane <j@example.com>')
   assert.equal(s.decodeWords('=?x-unknown?Q?x?='), '=?x-unknown?Q?x?=')
