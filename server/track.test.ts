@@ -68,6 +68,9 @@ test('edge means asking the team, stable the store', () => {
   // without a configured address the people ask in the Discussions
   assert.match((joinActions('android', 'edge')[0] as { url: string }).url, /discussions$/);
   assert.match((joinActions('android', 'stable')[0] as { url: string }).url, /play\.google\.com/);
+  // the iPhone app is on the App Store: stable links to its page, beta to the public TestFlight
+  if (!process.env.TASKDESK_APP_STORE_URL) assert.match((joinActions('ios', 'stable')[0] as { url: string }).url, /^https:\/\/apps\.apple\.com\/app\/id\d+$/);
+  assert.match((joinActions('ios', 'beta')[0] as { url: string }).url, /testflight\.apple\.com\/join\//);
   assert.match((joinActions('ios', 'stable')[0] as { url: string }).url, /^https:/);
 });
 
