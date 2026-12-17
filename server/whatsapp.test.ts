@@ -66,6 +66,11 @@ test('WhatsApp: code goes out as written, the text around it is still rewritten'
   );
 });
 
+test('markdown: bold inside a heading is not doubled', () => {
+  assert.equal(wa.toWhatsApp('## **Summary**'), '*Summary*');
+  assert.equal(wa.toWhatsApp('### Step 1: **Install** it'), '*Step 1: Install it*');
+});
+
 test('cards: question with numbered options, done with numbered next steps; orchestrator rows stay out', () => {
   const ask = wa.outgoing(ev({ kind: 'ask', question: 'Which one?', options: [{ label: 'A (Recommended)' }, { label: 'B' }, { label: 'Later', kind: 'remind', at: '+1h' }], links: [], commands: [] }));
   assert.match(ask!.text, /Which one\?/);

@@ -250,3 +250,9 @@ test('hello catches up missed paginated DMs in order, dedupes Socket Mode retrie
   historyHandler = null;
   sl.slackUnlink(null);
 });
+
+test('mrkdwn: bold inside a heading is not doubled', () => {
+  assert.equal(sl.toSlack('## **Summary**'), '*Summary*');
+  assert.equal(sl.toSlack('### Step 1: **Install** it'), '*Step 1: Install it*');
+  assert.equal(sl.toSlack('## Plan'), '*Plan*');
+});

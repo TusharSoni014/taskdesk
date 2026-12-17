@@ -277,6 +277,9 @@ export function claimCode(id: ChannelId, owner: string | null, text: string, now
 
 // ---------- text ----------
 
+/** A heading's own bold marks (`## **Summary**`): the heading is bold already, and a bold inside it would close it. */
+export const unbold = (h: string) => h.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1');
+
 /** Markdown as plain chat text (WhatsApp style): **bold** → *bold*, headings bold, [label](url) → label (url).
  *  Fenced and inline code stay as written: nothing inside it is a mark, a link or a tag (set aside as `toSlack` does). */
 export function toChatText(md: string): string {
@@ -286,7 +289,7 @@ export function toChatText(md: string): string {
     .replace(/[\r\u0000]/g, '')
     .replace(/```[\s\S]*?```/g, aside)
     .replace(/`([^`\n]+)`/g, aside)
-    .replace(/^#{1,6}\s+(.+)$/gm, '*$1*')
+    .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `*${unbold(h)}*`)
     .replace(/\*\*(.+?)\*\*/g, '*$1*')
     .replace(/__(.+?)__/g, '*$1*')
     .replace(/~~(.+?)~~/g, '~$1~')
