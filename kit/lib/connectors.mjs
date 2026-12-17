@@ -28,8 +28,34 @@ export function describe(c) {
 const FILE = path.join(CONFIG_DIR, 'connectors.json')
 
 export const loadConnectors = () => readJson(FILE, { connectors: {} }).connectors
-export const saveConnectors = connectors => writeJson(FILE, { connectors })
+export function saveConnectors(connectors) {
+  keepUnreadable(FILE)
+  writeJson(FILE, { connectors })
+}
 const save = saveConnectors
+
+/**
+ * A connectors.json that does not parse (a trailing comma from a hand edit) reads as no connectors at all, so saving
+ * over it would keep only the change just made and drop every other connector: it is left as it is, and the error
+ * names the place to correct. No file or an empty one is none, as before.
+ */
+function keepUnreadable(file) {
+  let text
+  try {
+    text = fs.readFileSync(file, 'utf8')
+  } catch (err) {
+    if (err.code === 'ENOENT') return
+    throw err
+  }
+  if (!text.trim()) return
+  try {
+    JSON.parse(text)
+  } catch (err) {
+    // Only the place: the parser's own message can quote the file.
+    const at = err.message.match(/line \d+ column \d+/)?.[0]
+    throw new Error(`${file.replace(HOME, '~')} is not valid JSON${at ? ` (${at})` : ''}, so Taskdesk left it as it is. Correct the file, then try again.`)
+  }
+}
 
 /** Every ${NAME} a connector needs from the Keychain. */
 export function secretsOf(c) {
