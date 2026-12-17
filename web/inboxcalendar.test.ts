@@ -74,6 +74,13 @@ test('joinLink: Meet, a conference add-on, then a Zoom, Teams or Webex link in t
   assert.equal(joinKind('https://example.com'), null);
 });
 
+test('joinLink: a link in the description that ends a sentence opens without the full stop or comma after it', () => {
+  // The kit passes the description's links on as they stand in the text (kit/lib/inboxsync.mjs urlsOf).
+  assert.deepEqual(joinLink({ urls: ['https://meet.google.com/abc-defg-hij,'] }), { url: 'https://meet.google.com/abc-defg-hij', kind: 'meet' });
+  assert.deepEqual(joinLink({ urls: ['https://us02web.zoom.us/j/123456789.'] }), { url: 'https://us02web.zoom.us/j/123456789', kind: 'zoom' });
+  assert.deepEqual(joinLink({ urls: ['https://example.com/agenda.', 'https://teams.microsoft.com/meet/9876?p=abc;'] }), { url: 'https://teams.microsoft.com/meet/9876?p=abc', kind: 'teams' });
+});
+
 test('toEvent: timed and all-day events, cancelled left out, a location that is only the link dropped', () => {
   const tz = 'Europe/Berlin';
   const t = toEvent({ id: 'e1', summary: 'Standup', start: { dateTime: '2026-12-11T09:00:00+01:00' }, end: { dateTime: '2026-12-11T09:15:00+01:00' }, location: 'https://meet.google.com/abc-defg-hij', hangoutLink: 'https://meet.google.com/abc-defg-hij', htmlLink: 'https://www.google.com/calendar/event?eid=x', self: 'tentative' }, 's1', 'me@example.com', tz)!;
