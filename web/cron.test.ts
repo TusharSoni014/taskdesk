@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cronText, nextRunText } from "./cron.ts";
-import { setLang } from "./i18n.ts";
+import { setLang, type Lang } from "./i18n.ts";
 
 setLang("en");
 // The date follows the system's locale, as in the app (en-GB: "1 Jan", en-US: "Jan 1"), like ago.test.ts.
@@ -73,7 +73,7 @@ test("the next run counts whole minutes, like the Scheduled row", () => {
 });
 
 test("the day of the month is written the language's own way", () => {
-  const cases: [string, [string, string][]][] = [
+  const cases: [Lang, [string, string][]][] = [
     ["es", [["0 9 1 * *", "Cada mes el 1 a las 9:00"], ["0 9 22 */3 *", "Cada 3 meses el 22 a las 9:00"], ["0 9 5 * *", "Cada mes el 5 a las 9:00"]]],
     ["de", [["0 9 1 * *", "Monatlich am 1. um 9:00"], ["0 9 22 * *", "Monatlich am 22. um 9:00"]]],
     ["fr", [["0 9 1 * *", "Tous les mois le 1er à 9:00"], ["0 9 21 * *", "Tous les mois le 21 à 9:00"]]],
