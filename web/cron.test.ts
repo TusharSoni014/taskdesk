@@ -71,3 +71,22 @@ test("the next run counts whole minutes, like the Scheduled row", () => {
   assert.equal(nextRunText(now + 59 * MIN + 40_000, now), "in 59 min");
   assert.match(nextRunText(now + 60 * MIN, now), /^at \d\d:\d\d$/);
 });
+
+test("the day of the month is written the language's own way", () => {
+  const cases: [string, [string, string][]][] = [
+    ["es", [["0 9 1 * *", "Cada mes el 1 a las 9:00"], ["0 9 22 */3 *", "Cada 3 meses el 22 a las 9:00"], ["0 9 5 * *", "Cada mes el 5 a las 9:00"]]],
+    ["de", [["0 9 1 * *", "Monatlich am 1. um 9:00"], ["0 9 22 * *", "Monatlich am 22. um 9:00"]]],
+    ["fr", [["0 9 1 * *", "Tous les mois le 1er à 9:00"], ["0 9 21 * *", "Tous les mois le 21 à 9:00"]]],
+  ];
+  try {
+    for (const [lang, rows] of cases) {
+      setLang(lang);
+      for (const [cron, text] of rows) assert.equal(cronText(cron), text, `${lang} ${cron}`);
+    }
+  } finally {
+    setLang("en");
+  }
+  assert.equal(cronText("0 9 1 * *"), "Monthly on the 1st at 9:00");
+  assert.equal(cronText("0 9 11 * *"), "Monthly on the 11th at 9:00");
+  assert.equal(cronText("0 9 23 * *"), "Monthly on the 23rd at 9:00");
+});
