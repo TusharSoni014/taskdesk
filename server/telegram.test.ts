@@ -150,6 +150,14 @@ test('Telegram HTML: a link whose address has brackets links the whole address',
   assert.equal(tg.toTelegram('([site](https://example.com))'), '(<a href="https://example.com">site</a>)');
 });
 
+test('Telegram HTML: no mark rule runs inside an address, a link\'s or a bare one', () => {
+  assert.equal(tg.toTelegram('Fixed in [__init__.py](https://example.com/pkg/__init__.py), **done**'), 'Fixed in <a href="https://example.com/pkg/__init__.py"><b>init</b>.py</a>, <b>done</b>');
+  assert.equal(tg.toTelegram('Open https://example.com/pkg/__init__.py now'), 'Open https://example.com/pkg/__init__.py now');
+  assert.equal(tg.toTelegram('See https://example.com/~~a~~/*b*/c.'), 'See https://example.com/~~a~~/*b*/c.');
+  assert.equal(tg.toTelegram('**https://example.com/a_b_c**'), '<b>https://example.com/a_b_c</b>');
+  assert.equal(tg.toTelegram('(see https://example.com/x_(y)_z)'), '(see https://example.com/x_(y)_z)');
+});
+
 test('Telegram HTML: a command keeps its first word, on a card and in a one-line ``` span', () => {
   for (const command of ['sudo systemctl restart nginx', 'reboot', 'cd app\nnpm test']) {
     const card = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Run it?', options: [], links: [], commands: [{ label: 'Run', command }] } as never);

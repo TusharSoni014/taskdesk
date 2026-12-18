@@ -230,3 +230,20 @@ test('toPlainText: code keeps its tags and its # lines', () => {
   assert.equal(ch.toPlainText('```bash\n# install deps\necho "<b>hi</b>"\n```'), '# install deps\necho "<b>hi</b>"\n');
   assert.equal(ch.toPlainText('Use `List<String>` and **bold** here'), 'Use List<String> and bold here');
 });
+
+test('toChatText: no mark rule runs inside an address, a link\'s or a bare one', () => {
+  assert.equal(ch.toChatText('Fixed in [__init__.py](https://example.com/pkg/__init__.py), **done**'), 'Fixed in *init*.py (https://example.com/pkg/__init__.py), *done*');
+  assert.equal(ch.toChatText('Open https://example.com/pkg/__init__.py now'), 'Open https://example.com/pkg/__init__.py now');
+  assert.equal(ch.toChatText('**https://example.com/a_b_c**.'), '*https://example.com/a_b_c*.');
+  assert.equal(ch.toChatText('[https://example.com/__a__](https://example.com/__a__)'), 'https://example.com/__a__');
+});
+
+test('asideUrls: the address ends before the punctuation that ends a sentence', () => {
+  const set = (s: string) => ch.asideUrls(s, (u) => `[${u}]`);
+  assert.equal(set('see https://example.com/a.'), 'see [https://example.com/a].');
+  assert.equal(set('(see https://example.com/a)'), '(see [https://example.com/a])');
+  assert.equal(set('https://en.wikipedia.org/wiki/Foo_(bar)'), '[https://en.wikipedia.org/wiki/Foo_(bar)]');
+  assert.equal(set('**https://example.com/x**, then'), '**[https://example.com/x]**, then');
+  assert.equal(set('&lt;https://example.com/x&gt;'), '&lt;[https://example.com/x]&gt;');
+  assert.equal(set('just https:// alone'), 'just https:// alone');
+});

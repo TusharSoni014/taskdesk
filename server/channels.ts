@@ -280,21 +280,41 @@ export function claimCode(id: ChannelId, owner: string | null, text: string, now
 /** A heading's own bold marks (`## **Summary**`): the heading is bold already, and a bold inside it would close it. */
 export const unbold = (h: string) => h.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1');
 
+/** Bare web addresses in the text, each replaced by `aside(url)`, so no mark rule (`__init__`, `*`, `~~`) runs inside
+ *  one: `…/pkg/__init__.py` stays a working address. As GitHub's autolinks: the address ends before a space or `<`,
+ *  and the punctuation that ends a sentence after it (`.`, `,`, `)` without its `(`, a closing `**`) is not part of it.
+ *  The `\u0000` of a part set aside already ends it too. */
+export function asideUrls(s: string, aside: (url: string) => string): string {
+  return s.replace(/https?:\/\/[^\s<>\u0000]+/g, (m) => {
+    let url = m;
+    for (;;) {
+      const end = /[.,:;!?*_~'"]+$/.exec(url);
+      if (/&(?:lt|gt);$/.test(url)) url = url.slice(0, -4);
+      else if (end) url = url.slice(0, end.index);
+      else if (url.endsWith(')') && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
+      else break;
+    }
+    return /^https?:\/\/./.test(url) ? aside(url) + m.slice(url.length) : m;
+  });
+}
+
 /** Markdown as plain chat text (WhatsApp style): **bold** → *bold*, headings bold, [label](url) → label (url).
- *  Fenced and inline code stay as written: nothing inside it is a mark, a link or a tag (set aside as `toSlack` does). */
+ *  Fenced and inline code stay as written: nothing inside it is a mark, a link or a tag (set aside as `toSlack` does);
+ *  nor is a link's address or a bare one (`asideUrls`). */
 export function toChatText(md: string): string {
   const code: string[] = [];
   const aside = (m: string) => `\u0000${code.push(m) - 1}\u0000`;
-  return md
+  const s = md
     .replace(/[\r\u0000]/g, '')
     .replace(/```[\s\S]*?```/g, aside)
     .replace(/`([^`\n]+)`/g, aside)
+    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, (_m, url: string) => aside(url))
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => (label === url ? aside(url) : `${label} (${aside(url)})`));
+  return asideUrls(s, aside)
     .replace(/^#{1,6}\s+(.+)$/gm, (_m, h: string) => `*${unbold(h)}*`)
     .replace(/\*\*(.+?)\*\*/g, '*$1*')
     .replace(/__(.+?)__/g, '*$1*')
     .replace(/~~(.+?)~~/g, '~$1~')
-    .replace(/!\[[^\]]*\]\(([^)]+)\)/g, '$1')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label: string, url: string) => (label === url ? url : `${label} (${url})`))
     .replace(/<\/?[a-z][^>]*>/gi, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
