@@ -14,6 +14,8 @@ struct ProjectView: View {
     @State private var loaded: [TaskItem]?
     @State private var failed = false
     @State private var files: [API.ProjectFile] = []
+    /// The files' first answer came: until then a shimmer, and no Add before the 10-file limit is known (web/ProjectPage.tsx).
+    @State private var filesLoaded = false
     @State private var filesBusy = false
     @State private var filesError: String?
     @State private var pickingFile = false
@@ -69,6 +71,9 @@ struct ProjectView: View {
                     Section { ForEach(s.archived) { t in row(t) } } header: { Text(tr("Archived")) }
                 }
                 Section {
+                    if !filesLoaded && filesError == nil {
+                        SkeletonRows(count: 2, meta: false)
+                    }
                     ForEach(files) { f in
                         HStack(spacing: 10) {
                             Image(systemName: "paperclip").foregroundStyle(Palette.inkMuted)
@@ -89,7 +94,7 @@ struct ProjectView: View {
                     } label: {
                         Label(tr("Add a text file (up to 24 KB)"), systemImage: "plus")
                     }
-                    .disabled(filesBusy || files.count >= 10 || store.offline)
+                    .disabled(filesBusy || (filesLoaded ? files.count >= 10 : filesError == nil) || store.offline)
                     if let filesError {
                         Text(filesError).font(.caption).foregroundStyle(.red)
                     }
@@ -188,6 +193,7 @@ struct ProjectView: View {
         guard let api = store.api else { return }
         do {
             files = try await api.projectFiles(project.id)
+            filesLoaded = true
             filesError = nil
         } catch is CancellationError {
         } catch {
