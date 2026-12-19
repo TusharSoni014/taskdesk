@@ -3,7 +3,7 @@
 // PDF, and none of them shows Office files).
 //
 // - PDF: a viewer page with pdf.js (pdfjs-dist), served from Dreamshift itself under the preview's own token
-//   (`/preview/<token>/_taskdesk/pdfjs/…`, `LIBS`), so it loads through every client's own connection. The page runs in the
+//   (`/preview/<token>/_dreamshift/pdfjs/…`, `LIBS`), so it loads through every client's own connection. The page runs in the
 //   preview's sandbox (an opaque origin): the worker starts from a `data:` module, and the file is fetched with `?raw=1`.
 // - Word (.docx): docx-preview lays it out in the page as Word pages (served the same way as pdf.js).
 // - Excel (.xlsx, .xlsm): read here (officezip.ts): every sheet as a table, tabs for the sheets, number and date
@@ -21,7 +21,7 @@ import path from 'node:path';
 import { child, find, findAll, kids, parseXml, rels, Zip, type XmlNode } from './officezip.ts';
 import { chartSvg, readChart } from './pptxchart.ts';
 
-export const LIB_SEGMENT = '_taskdesk/';
+export const LIB_SEGMENT = '_dreamshift/';
 
 export const DOC_KINDS: Record<string, 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'tsv' | 'legacy'> = {
   '.pdf': 'pdf',
@@ -82,7 +82,7 @@ addEventListener("keydown",(e)=>{if(e.metaKey||e.ctrlKey||e.altKey||/^(SELECT|IN
 addEventListener("wheel",(e)=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();zoom(scale*Math.exp(-e.deltaY/300));},{passive:false});
 zoom(fitScale(),true);return ()=>scale;}`;
 
-/** The viewers' own browser libraries, served under the local browser's token (`/preview/<token>/_taskdesk/<lib>/<file>`):
+/** The viewers' own browser libraries, served under the local browser's token (`/preview/<token>/_dreamshift/<lib>/<file>`):
  *  only these packages and, in each, only the files a viewer page loads. */
 const LIBS: Record<string, { pkg: string; files: RegExp }> = {
   pdfjs: { pkg: 'pdfjs-dist', files: /^(build\/pdf(\.worker)?\.min\.mjs|web\/pdf_viewer\.css|web\/images\/[\w.-]+\.(svg|png|gif)|wasm\/[\w.-]+\.(wasm|js)|standard_fonts\/[\w.-]+\.(pfb|ttf)|cmaps\/[\w.-]+\.bcmap)$/ },
@@ -309,6 +309,7 @@ export function parseDelimited(text: string, sep: string): string[][] {
   let row: string[] = [];
   let f = '';
   let q = false;
+  let closedQuote = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
     if (q) {
@@ -316,7 +317,10 @@ export function parseDelimited(text: string, sep: string): string[][] {
         if (text[i + 1] === '"') {
           f += '"';
           i++;
-        } else q = false;
+        } else {
+          q = false;
+          closedQuote = true;
+        }
       } else f += ch;
     } else if (ch === '"' && f.trim() === '') {
       f = '';
@@ -329,11 +333,13 @@ export function parseDelimited(text: string, sep: string): string[][] {
       row.push(f);
       out.push(row);
       row = [];
+      closedQuote = false;
       f = '';
       if (out.length > MAX_ROWS) break;
     } else f += ch;
   }
-  if (f !== '' || row.length) {
+  // A final "" is a record even though its only field has no characters.
+  if (f !== '' || row.length || closedQuote) {
     row.push(f);
     out.push(row);
   }
@@ -1126,7 +1132,8 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
       const encoding = buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le'
         : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : isUtf8(buf) ? 'utf-8' : 'windows-1252';
       const decoder = new TextDecoder(encoding, { ignoreBOM: true }); // guessSep and delimitedPage already strip the mark.
-      const sep = kind === 'tsv' ? '\t' : guessSep(decoder.decode(buf.subarray(0, 4096)));
+      const sample = buf.subarray(0, 4096);
+      const sep = kind === 'tsv' ? '\t' : guessSep(decoder.decode(sample), sample.length < buf.length);
       html = delimitedPage(name, decoder.decode(buf), sep, shim);
     } else html = legacyPage(name, shim);
   } catch (e) {
@@ -1136,10 +1143,13 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
 }
 
 /** A CSV's separator: comma, semicolon (Excel in many countries) or tab. */
-export function guessSep(head: string): string {
+export function guessSep(head: string, truncated = false): string {
   // Remove quoted fields before splitting into records, including a field cut short by the sample boundary.
   const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])[ \t]*"(?:[^"]|"")*(?:"|$)/g, '$1');
-  const rows = unquoted.split(/\r\n?|\n/).slice(0, 5).filter(Boolean);
+  const records = unquoted.split(/\r\n?|\n/);
+  // The sample may end halfway through a record. Use that record only if it is all we have.
+  if (truncated && records.slice(0, -1).some(Boolean)) records.pop();
+  const rows = records.slice(0, 5).filter(Boolean);
   const line = rows.join('\n');
   const count = (c: string) => line.split(c).length - 1;
   const separators = [',', ';', '\t'].sort((a, b) => count(b) - count(a));

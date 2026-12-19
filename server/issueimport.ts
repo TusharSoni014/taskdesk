@@ -23,6 +23,7 @@ import { cleanEnv } from './env.ts';
 import type { IssueStatus } from '../web/issues.ts';
 import { personZone } from './cronzone.ts';
 import { wallOf } from '../web/wallclock.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type ImportResult = { added: number; updated: number; skipped: number; groups: string[] };
 
@@ -71,7 +72,8 @@ export function statusOf(state: { name: string; type: string }): IssueStatus {
 export function fromLinear(n: LinearNode, personOf: (email: string) => string | null): ImportedIssue {
   const labelColors: Record<string, string> = {};
   const labels = n.labels.nodes.map((l) => {
-    const name = (l.parent?.name ? `${l.parent.name}: ${l.name}` : l.name).slice(0, 30);
+    // clip, not slice: a limit inside an emoji drops one character, never half a surrogate pair.
+    const name = clip(l.parent?.name ? `${l.parent.name}: ${l.name}` : l.name, 30);
     if (l.color) labelColors[name] = l.color;
     return name;
   });
@@ -200,8 +202,9 @@ export function priorityFromLabels(labels: string[]): number {
 /** One GitHub issue of `repo` ("owner/name") as ours. */
 export function fromGithub(repo: string, g: GithubIssue, personOf: (login: string) => string | null): ImportedIssue {
   const name = repo.split('/')[1] ?? repo;
-  const labels = g.labels.map((l) => l.name.slice(0, 30));
-  const labelColors = Object.fromEntries(g.labels.filter((l) => l.color).map((l) => [l.name.slice(0, 30), l.color!]));
+  // clip, not slice (the color is keyed by the same cut name): no label name ends in half an emoji.
+  const labels = g.labels.map((l) => clip(l.name, 30));
+  const labelColors = Object.fromEntries(g.labels.filter((l) => l.color).map((l) => [clip(l.name, 30), l.color!]));
   const assignee = g.assignees.map(personOf).find((p) => p) ?? null;
   const status: IssueStatus = g.state === 'closed' ? (g.reason === 'not_planned' ? 'canceled' : 'done') : assignee ? 'todo' : 'backlog';
   return {
@@ -280,6 +283,14 @@ async function personByGithub(person: Person | undefined): Promise<(login: strin
   return (l) => people.find((p) => githubLogin(p)?.toLowerCase() === l.toLowerCase())?.id ?? null;
 }
 
+/** Previously imported issues missing from the selected repositories' open lists. */
+export function missingGithubIssues(repos: string[], current: string[], previous: string[]): string[] {
+  // GitHub ignores case in both owner and repository names. Keep the original spelling for the lookup.
+  const selected = new Set(repos.map((repo) => repo.toLowerCase()));
+  const open = new Set(current.map((id) => id.toLowerCase()));
+  return previous.filter((id) => !open.has(id.toLowerCase()) && selected.has(id.split('#')[0].toLowerCase()));
+}
+
 export async function importGithub(personId: string | null, repos: string[]): Promise<ImportResult> {
   const person = personId && isMultiplayer() ? getPerson(personId) : undefined;
   const list = repos.filter((r) => REPO.test(r));
@@ -292,11 +303,8 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
     items.push(...lines<GithubIssue>(out).map((g) => fromGithub(repo, g, personOf)));
   }
   // Imported before, still open here, no longer open there: ask each one's state (closed, or gone: left as it is).
-  const open = new Set(items.map((x) => x.ext.github));
-  const gone = openImported(personId, 'github')
-    .map((e) => e.github!)
-    .filter((id) => !open.has(id) && list.includes(id.split('#')[0]))
-    .slice(0, 200);
+  const previous = openImported(personId, 'github').map((e) => e.github!);
+  const gone = missingGithubIssues(list, items.map((x) => x.ext.github!), previous).slice(0, 200);
   for (const id of gone) {
     const [repo, n] = id.split('#');
     try {
@@ -313,7 +321,8 @@ export async function importGithub(personId: string | null, repos: string[]): Pr
 /** RFC 4180 rows; the separator is the one of , ; or tab the header line has most of. A header with none of them is a
  * list of one column: each line is one cell, so a title with a comma ("Buy milk, eggs and bread") stays whole. */
 export function parseCsv(text: string): string[][] {
-  const t = text.replace(/^﻿/, '');
+  // Blank lines are ignored by the parser; skip them when finding the header, too.
+  const t = text.replace(/^﻿?(?:[^\S\r\n]*(?:\r\n|\r|\n))*/, '');
   // The header line without its quoted names, so "Due date, local" in a ;-file is no comma separator.
   const head = t.slice(0, t.search(/\r?\n/) >>> 0 || t.length).replace(/"(?:[^"]|"")*"/g, '');
   const [best, parts] = [',', ';', '\t'].map((s) => [s, head.split(s).length] as const).sort((a, b) => b[1] - a[1])[0];
@@ -407,7 +416,12 @@ export function csvPriority(s: string): number {
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (y: number, m: number, d: number) => (m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y < 100 ? 2000 + y : y}-${pad(m)}-${pad(d)}` : null);
+function ymd(y: number, m: number, d: number): string | null {
+  if (m < 1 || m > 12 || d < 1) return null;
+  const year = y < 100 ? 2000 + y : y;
+  const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  return d <= lastDay ? `${year}-${pad(m)}-${pad(d)}` : null;
+}
 
 const SLASH_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/;
 
@@ -461,6 +475,14 @@ function personByCell(): (cell: string) => string | null {
   };
 }
 
+/** A cell that lists several values, without the square brackets ClickUp puts around the whole list: its Assignees
+ *  are "[Ada Lovelace,Bob Marsh]", its Tags "[bug,urgent]", an empty list "[]". Only a pair around the whole cell
+ *  goes, so a single label that has brackets inside ("[WIP] docs") stays as it is. */
+export const listCell = (cell: string): string => {
+  const c = cell.trim();
+  return c.startsWith('[') && c.endsWith(']') ? c.slice(1, -1) : c;
+};
+
 /** The rows of a CSV file as ours. `name`: the file's name, the group when the file names no project; `tz`: the
  *  person's time zone, for Unix times (csvDate). */
 export function fromCsv(rows: string[][], name: string, personOf: (cell: string) => string | null = personByCell(), tz?: string | null): { items: ImportedIssue[]; columns: Partial<Record<CsvField, string>> } {
@@ -484,9 +506,9 @@ export function fromCsv(rows: string[][], name: string, personOf: (cell: string)
     const completed = cell(r, 'completed');
     let status = csvStatus(cell(r, 'status'));
     if (completed && !/^(false|no|0)$/i.test(completed) && status !== 'canceled') status = 'done';
-    const assignee = personOf(cell(r, 'assignee'));
+    const assignee = personOf(listCell(cell(r, 'assignee')));
     if (status === 'todo' && !assignee) status = 'backlog';
-    const labels = [...new Set((col.labels ?? []).flatMap((i) => (r[i] ?? '').split(/[,;|]/).map((l) => l.trim().slice(0, 30)).filter(Boolean)))];
+    const labels = [...new Set((col.labels ?? []).flatMap((i) => listCell(r[i] ?? '').split(/[,;|]/).map((l) => l.trim().slice(0, 30)).filter(Boolean)))];
     const due = csvDate(cell(r, 'due'), dueDayFirst, tz);
     const created = csvDate(cell(r, 'created'), createdDayFirst, tz);
     const notes = cell(r, 'notes');

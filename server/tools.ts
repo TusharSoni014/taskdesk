@@ -288,9 +288,9 @@ export function todoGroupsHelp(task: Pick<Task, 'owner'> | undefined): string {
   return names.length ? `groups: ${names.join(', ')}` : 'no groups yet';
 }
 
-export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
+export function dreamshiftTools(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
   // Every call is noted for the orchestrator, which does not see these tools in the chat (toolcalls.ts).
-  return taskdeskToolDefs(taskId, outcome).map((d) => ({
+  return dreamshiftToolDefs(taskId, outcome).map((d) => ({
     ...d,
     handler: async (args: unknown) => {
       const r = await d.handler(args);
@@ -300,7 +300,7 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
   }));
 }
 
-function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
+function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
   const task0 = getTask(taskId);
   const reminderTime = (at: string) => remindAtOf(at, Date.now(), { timeZone: personZone(getTask(taskId)?.owner) });
   // The time a remind button means when the card goes up, for the phone apps' label (they read only "+2h" and ISO
@@ -1050,7 +1050,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       {
         action: z.enum(['share', 'stop']).optional().describe('"share" (default) publishes a port; "stop" ends an existing share link by id'),
         port: z.number().int().min(1024).max(65535).optional().describe('Local port on 127.0.0.1 to publish (required for action "share")'),
-        label: z.string().optional().describe('Short label shown in Settings › Environments › Dreamshift network'),
+        label: z.string().optional().describe('Short label shown in Settings › Environments › Advanced'),
         people: z.array(z.string()).optional().describe('Additional person ids on this server who may open the link (empty = owner only)'),
         id: z.string().optional().describe('Share link id (required for action "stop")'),
       },

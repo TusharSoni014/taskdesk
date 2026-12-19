@@ -5,7 +5,8 @@
 // and web/where.tsx (the desktop app's own page while it has no server) own the flow and the shell; this part draws
 // the server screens, does their desktop calls and handles their keys. Every desktop call is feature-detected.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Dialog, InfoTip, Select, Shimmer, Skeleton, StatusMark, Switch } from './ui.tsx';
+import { EclipseMark } from './EclipseMark.tsx';
+import { Badge, Button, Dialog, InfoTip, Segmented, Select, Shimmer, Skeleton, StatusMark, Switch } from './ui.tsx';
 import { I } from './icons.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
@@ -18,7 +19,8 @@ import { ProviderLogo } from './providerlogos.tsx';
 import { helpPrompt, setupAgentPrompt, troubleshootProgressPrompt } from './setupprompt.ts';
 import { isTyping } from './typing.ts';
 import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
-import { setupApp, type CreateView, type SetupModel, type SetupProvider } from './setupapp.ts';
+import { setupApp, type CreateView, type PhoneJoin, type SetupModel, type SetupProvider } from './setupapp.ts';
+import { QrCode } from './QrCode.tsx';
 import { DEMO_OPEN_URL, demoHere, tryKey } from './demolink.ts';
 
 /** S2: the hosting companies Dreamshift rents a server at (electron/cloudcreate.cjs), with one line each. */
@@ -100,6 +102,25 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const [code, setCode] = useState('');
   const [joinErr, setJoinErr] = useState('');
   const [joining, setJoining] = useState(false);
+  // The invite screen's switch: paste an invite link (first), or "Connect using phone": the desktop app's QR code
+  // (electron/phonejoin.cjs), made only while that side is picked.
+  const [via, setVia] = useState<'link' | 'phone'>('link');
+  const [phone, setPhone] = useState<PhoneJoin | null>(null);
+  const phoneOk = !!app?.phoneJoinStart;
+  const showQr = at === 'invite' && via === 'phone' && phoneOk;
+  useEffect(() => {
+    if (!showQr || !app?.phoneJoinStart) return;
+    let live = true;
+    const off = app.onPhoneJoin?.((v) => live && setPhone(v));
+    void app.phoneJoinStart().then((v) => live && setPhone(v)).catch(() => {});
+    return () => {
+      live = false;
+      off?.();
+      setPhone(null);
+      void app.phoneJoinStop?.().catch(() => {});
+    };
+  }, [showQr, app]);
+  const newPhoneCode = useCallback(() => void app?.phoneJoinStart?.().then(setPhone).catch(() => {}), [app]);
   // The API key field: sent once to the desktop app, then emptied; never kept anywhere else.
   const [key, setKey] = useState('');
   const [sentKey, setSentKey] = useState(false);
@@ -991,7 +1012,7 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
               </Button>
             </div>
           )}
-          {model?.joining && <p className="tour-note"><Shimmer>{tr('Connecting… The desktop app asks once, then opens your server.')}</Shimmer></p>}
+          {model?.joining && <div className="tour-connecting"><EclipseMark size={56} /><p className="tour-note"><Shimmer>{tr('Connecting to Dreamshift')}</Shimmer></p></div>}
         </>
       ),
       keys: (e) => {
@@ -1004,39 +1025,94 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
       },
     };
   } else if (at === 'invite') {
+    const expired = phone?.state === 'expired';
+    const onPhone = via === 'phone' && phoneOk;
     screen = {
       mascot: tr('Welcome back!'),
       title: tr('Connect to your server'),
-      lede: tr('Paste the invite link from your server.'),
-      foot: { back: backFoot, primary: { label: joining ? tr('Connecting…') : tr('Connect'), onClick: joinNow, disabled: !code.trim() || joining || !app?.joinServer, busy: joining } },
+      foot: onPhone
+        ? { back: backFoot, ...(expired ? { primary: { label: tr('Show a new code'), onClick: newPhoneCode } } : {}) }
+        : { back: backFoot, primary: { label: joining ? tr('Connecting…') : tr('Connect'), onClick: joinNow, disabled: !code.trim() || joining || !app?.joinServer, busy: joining } },
       body: (
         <form
           className="tour-join"
           onSubmit={(e) => {
             e.preventDefault();
-            joinNow();
+            if (!onPhone) joinNow();
           }}
         >
-          <div className="tour-field">
-            <Label htmlFor="wz-invite">{tr('Invite link')}</Label>
-            <Input
-              id="wz-invite"
-              autoFocus
-              value={code}
-              onChange={(e) => {
-                setCode(e.target.value);
-                setJoinErr('');
-              }}
-              placeholder="taskdesk://join?…"
-              spellCheck={false}
-              autoComplete="off"
-              disabled={joining}
+          {phoneOk && (
+            <Segmented
+              tabs
+              className="tour-via"
+              label={tr('How to connect')}
+              value={via}
+              onChange={setVia}
+              options={[
+                { value: 'link', label: <><I.link />{tr('Invite link')}</>, kbd: 'L', tip: tr('Paste an invite link · L') },
+                { value: 'phone', label: <><I.phone />{tr('Connect using phone')}</>, kbd: 'P', tip: tr('Show a QR code for the Dreamshift app on your phone · P') },
+              ]}
             />
-          </div>
-          {joinErr && <p className="tm-note err">{joinErr}</p>}
-          <p className="tour-note">{tn('Where to find it: on a computer that already uses this server, open Settings › Environments › Dreamshift network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.', { cmd: <code>sudo taskdesk-join</code> })}</p>
+          )}
+          {onPhone ? (
+            <div className="tour-phone-join">
+              <div className="tour-phone-qr">
+                {expired ? (
+                  <div className="tour-phone-expired">
+                    <p className="tour-note">{tr('This code ran out.')}</p>
+                    <Button variant="outline" kbd="N" onClick={newPhoneCode}>{tr('Show a new code')}</Button>
+                  </div>
+                ) : (
+                  <QrCode text={phone?.link ?? null} alt={tr('QR code to connect this computer from your phone')} size={200} />
+                )}
+              </div>
+              <ol className="tour-steps">
+                <li>{tr('Open Dreamshift on your phone.')}</li>
+                <li>{tn('Go to {path}.', { path: <b>{tr('Settings › Environments › Add › Add computer')}</b> })}</li>
+                <li>{tr('Point the camera at this code.')}</li>
+              </ol>
+              {phone?.state === 'asking' ? (
+                <p className="tour-note">{tr('Your phone sent an invite. Confirm it in the dialog.')}</p>
+              ) : phone?.state === 'joining' ? (
+                <div className="tour-connecting"><EclipseMark size={56} /><p className="tour-note"><Shimmer>{tr('Connecting to Dreamshift')}</Shimmer></p></div>
+              ) : !expired ? (
+                <p className="tour-note"><Shimmer>{tr('Waiting for your phone…')}</Shimmer></p>
+              ) : null}
+              {phone?.error && <p className="tm-note err">{phone.error}</p>}
+              <p className="tour-note">{tr('Works once, for 5 minutes. Show it to no one.')}</p>
+            </div>
+          ) : (
+            <>
+              <div className="tour-field">
+                <Label htmlFor="wz-invite">{tr('Invite link')}</Label>
+                <Input
+                  id="wz-invite"
+                  autoFocus
+                  value={code}
+                  onChange={(e) => {
+                    setCode(e.target.value);
+                    setJoinErr('');
+                  }}
+                  placeholder="taskdesk://join?…"
+                  spellCheck={false}
+                  autoComplete="off"
+                  disabled={joining}
+                />
+              </div>
+              {joinErr && <p className="tm-note err">{joinErr}</p>}
+              <p className="tour-note">{tn('Get one on a device that uses your server: {path}.', { path: <b>{tr('Settings › Environments › Add › Add computer')}</b> })}</p>
+            </>
+          )}
         </form>
       ),
+      keys: (e) => {
+        if (!plain(e) || isTyping(e)) return false;
+        const k = e.key.toLowerCase();
+        if (k === 'l' && phoneOk) return (e.preventDefault(), setVia('link'), true);
+        if (k === 'p' && phoneOk) return (e.preventDefault(), setVia('phone'), true);
+        if (k === 'n' && onPhone && expired) return (e.preventDefault(), newPhoneCode(), true);
+        return false;
+      },
     };
   }
 

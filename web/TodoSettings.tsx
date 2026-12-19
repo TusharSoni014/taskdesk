@@ -3,7 +3,7 @@
 // back link): Linear, GitHub Issues and a CSV file (Jira, Asana, Trello, ClickUp, Notion …) as rows, each opening its
 // own view with what to pick, a preview and its last runs. A run brings the open issues into shared groups; run again,
 // it adds the new ones and follows what was closed or moved there (server/issueimport.ts). The iPhone and Android have
-// the same pages (ios/Taskdesk/TodoSettings.swift, android/…/ui/TodoSettings.kt; web/settings.cases.json).
+// the same pages (ios/Dreamshift/TodoSettings.swift, android/…/ui/TodoSettings.kt; web/settings.cases.json).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type CsvPreview, type IssueGroup, type IssueImportResult, type IssueList } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -21,6 +21,7 @@ import { agoText } from "./ago.ts";
 import { isMultiplayer } from "./team.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { useT } from "./i18n.ts";
+import { csvText } from "./csvtext.ts";
 import "./css/todo-settings.css";
 
 type Source = "linear" | "github" | "csv";
@@ -515,7 +516,9 @@ function CsvImport({ onDone, flash }: { onDone: () => void; flash: Flash }) {
   const pick = (f: File | undefined) => {
     if (!f) return;
     if (f.size > 8 * 1024 * 1024) return flash(tr("The file is larger than 8 MB."));
-    f.text().then((text) => {
+    // Not f.text(): that is always UTF-8, and Excel on Windows saves a CSV in Windows-1252 (csvtext.ts).
+    f.arrayBuffer().then((buf) => {
+      const text = csvText(new Uint8Array(buf));
       setFile({ name: f.name, text });
       setPreview(null);
       api.previewCsv(text, f.name).then(setPreview, (e: Error) => (setFile(null), flash(e.message)));

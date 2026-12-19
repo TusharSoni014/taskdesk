@@ -18,6 +18,9 @@ import { startPreviewWatch } from './previewwatch.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
+import './codexfresh.ts';
+import './agyfresh.ts';
+import { refreshService } from './auth/refresh.ts';
 import { toWire } from './publictask.ts';
 import { toItem, type ItemEvent } from '../shared/items/chatitem.ts';
 import { handleMacUpgrade, macStatusOf } from './macchannel.ts';
@@ -45,6 +48,7 @@ import { attachTerminal, isPersonTerminal } from './terminal.ts';
 import { isRevealPath, startMobile } from './mobile.ts';
 import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
+import { startMeshWatch } from './meshwatch.ts';
 import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
@@ -61,7 +65,7 @@ import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } 
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
-import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl } from './meshshare.ts';
+import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, sendShareNotFound, shareOriginUrl } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
@@ -96,7 +100,7 @@ import * as passwordRoutes from './routes/passwords.ts';
 import * as todosRoutes from './routes/todos.ts';
 import * as soundRoutes from './routes/sounds.ts';
 import * as inboxRoutes from './routes/inbox.ts';
-import { guardTick } from './securityguard.ts';
+import { guardTick, offerToUpdatedServer } from './securityguard.ts';
 import * as inboxSendRoutes from './routes/inboxsend.ts';
 import * as snippetRoutes from './routes/snippets.ts';
 import * as issuesRoutes from './routes/issues.ts';
@@ -111,7 +115,7 @@ import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import * as meshRoutes from './routes/mesh.ts';
-import { meshConfig, notAPersonText } from './mesh.ts';
+import { allMeshNodes, meshConfig, notAPersonText } from './mesh.ts';
 import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
@@ -133,8 +137,6 @@ import { startStreams } from './streams.ts';
 import { startOverlap } from './overlap.ts';
 import { ensureRetro } from './retro.ts';
 import { startTaskTmpSweep } from './tasktmp.ts';
-import { requestRelogin } from './relogin.ts';
-import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask, chatContextFor, CHAT_CONTEXT } from './runner.ts';
 import { noteClient } from './setupitems.ts';
 import { dropWindow, noteWindow } from './desktopwindows.ts';
@@ -310,7 +312,7 @@ const onRequest: http.RequestListener = (req, res) => {
   if (shareHostId) {
     const share = getShare(shareHostId);
     if (!share) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
+      sendShareNotFound(req, res);
       return;
     }
     if (!canAccessShare(share, ctx.person, isMultiplayer())) {
@@ -356,7 +358,7 @@ const onRequest: http.RequestListener = (req, res) => {
     const parsed = parseSharePath(url.pathname);
     const share = parsed ? getShare(parsed.id) : undefined;
     if (!parsed || !share) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Share link not found.');
+      sendShareNotFound(req, res);
       return;
     }
     if (!canAccessShare(share, ctx.person, isMultiplayer())) {
@@ -789,6 +791,8 @@ server.listen(PORT, '127.0.0.1', () => {
   // Before the timers: a reminder that came due while the service was off fires in their first tick and must notify.
   if (!DEMO) startPush();
   startTimers();
+  // A new device on a person's Dreamshift network is told to them on all their devices (meshwatch.ts).
+  if (!DEMO && meshConfig()) startMeshWatch({ nodes: allMeshNodes, file: path.join(DATA_DIR, 'mesh-seen.json'), notify: (p, t, b) => notifyPerson(p, t, b, null), broadcast });
   // Open previews reload when the agent writes their file again (server/previewwatch.ts).
   startPreviewWatch();
   // An offer made before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
@@ -801,6 +805,10 @@ server.listen(PORT, '127.0.0.1', () => {
   // Server Security's bot wakes only when the hourly scan found something new (securityguard.ts guardTick).
   if (isServer() && !DEMO) {
     const tick = () => void guardTick((id, text) => sendToTask(id, text, 'continue', 'system', undefined, { origin: { kind: 'automation', jobId: 'server-security' } })).catch((e) => console.error(`[server-security] ${(e as Error).message}`));
+    // A server updated from before Server Security gets its three choices once (#5178, offerToUpdatedServer).
+    const offer = () => void offerToUpdatedServer().catch((e) => console.error(`[server-security] offer: ${(e as Error).message}`));
+    setTimeout(offer, 150_000).unref();
+    setInterval(offer, 5 * 60_000).unref();
     setTimeout(tick, 120_000).unref();
     setInterval(tick, 5 * 60_000).unref();
   }
@@ -811,6 +819,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) setTimeout(() => void speechFirstRun().catch((e) => console.error('[speech] first run failed', e)), 60_000).unref();
   startReportTimers();
   startOpenModelRefresh();
+  if (!DEMO) refreshService.start(3_600_000, 60_000); // every provider's logins renewed on schedule (server/auth/refresh.ts)
   // Every person's nightly care task (retro.ts; new people too, so it checks again every hour).
   // Care (care.ts): stuck Bots go into their owner's failure log, checked every hour too.
   const retro = () => { try { ensureRetro(); } catch (e) { console.error('retro:', e); } try { careSweep(); } catch (e) { console.error('care:', e); } };
@@ -818,11 +827,6 @@ server.listen(PORT, '127.0.0.1', () => {
   setInterval(retro, 3_600_000).unref();
   // Shared server: the /tmp folders of archived and deleted tasks go (tasktmp.ts).
   startTaskTmpSweep();
-  // Claude rejected an account's login: sign it in again by itself (relogin.ts); the tasks already use the next account.
-  const relogin = (a: { id: string; email: string; owner: string }, person: string | null, force = false) =>
-    requestRelogin(a, (taskId, text) => sendToTask(taskId, text, 'continue', 'system'), { force, person });
-  onAccountRejected((a, person) => relogin(a, person));
-  setReloginStarter(relogin);
   // The server's own sign-in address on its Dreamshift network's public name (signinreturn.ts), when mesh.sh set it up.
   if (isServer() && !DEMO) startSigninReturn();
   startMobile(api, sendMedia, (req, socket, head, url, ctx) => browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx)));
@@ -890,6 +894,7 @@ if (isServer()) {
     stopping = true;
     const secs = Number(process.env.TASKDESK_DRAIN_SECONDS ?? 30);
     console.log(`${sig}: ending sessions after their current tool call (at most ${secs}s)`);
+    refreshService.stop();
     void drain(Math.max(0, secs) * 1000)
       .then((r) => console.log(`Stopped: ${r.detached} session(s) keep running in their unit and are attached again after the start; ${r.parked} at a safe point, ${r.forced} in a tool call go on after the start.`))
       .catch((e) => console.error(`drain: ${(e as Error).message}`))

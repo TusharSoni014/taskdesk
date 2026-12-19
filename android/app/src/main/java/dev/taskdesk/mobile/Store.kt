@@ -39,7 +39,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * The app's state, like ios/Taskdesk/Store.swift: the pairing, the task list and the open task's chat, read every 4 s
+ * The app's state, like ios/Dreamshift/Store.swift: the pairing, the task list and the open task's chat, read every 4 s
  * while the app is in front (the phone listener has no live channel).
  */
 class Store(app: Application) : AndroidViewModel(app) {
@@ -158,6 +158,17 @@ class Store(app: Application) : AndroidViewModel(app) {
         val day = localDay()
         systemHiddenDay.value = day
         prefs.edit().putString(sysHideKey(), day).apply()
+    }
+
+    /** The admins' Dreamshift network notice closed (ServerInfo.meshNotice): the missing-network one until the app
+     *  starts again, the "switched" one for good, on every app (POST /api/mesh/switch-seen). */
+    val meshNoticeClosed = MutableStateFlow(false)
+
+    fun closeMeshNotice() {
+        meshNoticeClosed.value = true
+        val p = pairing.value ?: return
+        if (me.value?.meshSwitch?.state != "switched") return
+        viewModelScope.launch { runCatching { Api(p).meshSwitchSeen() }; loadMe() }
     }
 
     fun fixSystem() {
@@ -556,7 +567,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * A notification's button of a server the app had to switch to first (TaskdeskMessaging: a Dreamshift-network server
+     * A notification's button of a server the app had to switch to first (DreamshiftMessaging: a Dreamshift-network server
      * that was not the current one): done here, after the switch. A reply that did not go out waits in the reply box.
      */
     fun notificationAction(action: String, taskId: String, askId: String?, answer: String?, typed: String?, sid: String?) {
@@ -700,7 +711,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 
-    /** A notification's Copy (TaskdeskMessaging, `open: clipboard`): that clip into the clipboard. */
+    /** A notification's Copy (DreamshiftMessaging, `open: clipboard`): that clip into the clipboard. */
     fun copyClip(id: String) {
         val p = pairing.value ?: return
         viewModelScope.launch { runCatching { val api = Api(p); api.clipboard(id)?.let { putClip(api, it, again = true) } } }
@@ -924,7 +935,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
             ?: throw IllegalStateException(tr("Could not read {name}.", "name" to name))
         if (bytes.size > MAX_UPLOAD) throw IllegalStateException(tr("{name} is larger than 50 MB.", "name" to name))
-        return api.upload(bytes, name).path
+        return UploadRetry.run(name) { api.upload(bytes, name) }.path
     }
 
     /** Dictation: the recording as text for the reply box. */
@@ -1350,6 +1361,13 @@ class Store(app: Application) : AndroidViewModel(app) {
             true
         } catch (e: ApiException) {
             error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else e.message
+            false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The caller's scope ended while the call was under way: no failure for the list's error line. A timeout
+            // inside a still running scope is a real failure and shows like any other.
+            if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw e
+            ErrorLog.add("Call failed", e)
+            error.value = e.message
             false
         } catch (e: Exception) {
             ErrorLog.add("Call failed", e)

@@ -27,12 +27,13 @@ import zlib from 'node:zlib'
 
 export const ENGINES = ['claude', 'codex', 'antigravity']
 const MAX_LIST = 300
-const MAX_MESSAGES = 80
+const MAX_MESSAGES = 200
 const MAX_TEXT = 6000
 
 /** Text Dreamshift itself writes as the first message of its own agy calls and sessions. */
 // Also Dreamshift's Antigravity sign-in check (`agyLoginArgs` in server/antigravity.ts), an older one-sentence summary call and the folder pick (server/folderpick.ts).
-const OWN_PREFIX = /^\s*(You are the Dreamshift|\[Dreamshift|You name and summari[sz]e|You summari[sz]e task requests|You pick the working folder for a new (?:task|chat)|\{"action"|Reply with exactly: Signed in to Antigravity)/
+// Sessions from before the rename (#4736) open with Taskdesk.
+const OWN_PREFIX = /^\s*(You are the (?:Dreamshift|Taskdesk)|\[(?:Dreamshift|Taskdesk)|You name and summari[sz]e|You summari[sz]e task requests|You pick the working folder for a new (?:task|chat)|\{"action"|Reply with exactly: Signed in to Antigravity)/
 
 /** A Codex user message that is context the CLI adds, not what the person typed. */
 const CODEX_CONTEXT = /^\s*(<environment_context>|<user_instructions>|<permissions|<user_shell_command>|<turn_aborted>|# AGENTS\.md|<INSTRUCTIONS>)/
@@ -152,24 +153,45 @@ export function readClaude(lines, id) {
 }
 
 function claudeFiles(home) {
-  const root = path.join(home, '.claude', 'projects')
   const out = []
-  let dirs = []
+  // ~/.claude/projects/<project>/*.jsonl only (depth 1): never descend into <session>/subagents/*.jsonl.
+  const projRoot = path.join(home, '.claude', 'projects')
+  let projDirs = []
   try {
-    dirs = fs.readdirSync(root, { withFileTypes: true })
+    projDirs = fs.readdirSync(projRoot, { withFileTypes: true })
   } catch {
-    return out
+    projDirs = []
   }
-  for (const d of dirs) {
+  for (const d of projDirs) {
     if (!d.isDirectory()) continue
     let files = []
     try {
-      files = fs.readdirSync(path.join(root, d.name))
+      files = fs.readdirSync(path.join(projRoot, d.name), { withFileTypes: true })
     } catch {
       continue
     }
-    for (const f of files) if (f.endsWith('.jsonl')) out.push(path.join(root, d.name, f))
+    for (const f of files) if (f.isFile() && f.name.endsWith('.jsonl')) out.push(path.join(projRoot, d.name, f.name))
   }
+  // Claude Desktop's local Claude Code sessions (macOS & Linux), skipping subagent/tool-result subdirs.
+  const desktopRoots = [
+    path.join(home, 'Library', 'Application Support', 'Claude', 'claude-code-sessions'),
+    path.join(home, '.config', 'Claude', 'claude-code-sessions'),
+  ]
+  const walk = (dir, depth) => {
+    let entries = []
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of entries) {
+      if (e.name === 'subagents' || e.name === 'tool-results') continue
+      const p = path.join(dir, e.name)
+      if (e.isDirectory() && depth < 4) walk(p, depth + 1)
+      else if (e.isFile() && e.name.endsWith('.jsonl')) out.push(p)
+    }
+  }
+  for (const r of desktopRoots) walk(r, 0)
   return out
 }
 
@@ -270,7 +292,10 @@ function codexThreads(home) {
 /** Every rollout file (plain and zstd-compressed), at most one per rollout: while Codex compresses one, both can be
  *  there for a moment, and the plain one is the one to read. */
 function codexFiles(home) {
-  const root = path.join(home, '.codex', 'sessions')
+  const roots = [
+    path.join(home, '.codex', 'sessions'),
+    path.join(home, '.codex', 'archived_sessions'),
+  ]
   const found = new Map()
   const walk = (dir, depth) => {
     let entries = []
@@ -283,12 +308,14 @@ function codexFiles(home) {
       const p = path.join(dir, e.name)
       if (e.isDirectory() && depth < 3) walk(p, depth + 1)
       else if (e.isFile() && (e.name.endsWith('.jsonl') || e.name.endsWith(`.jsonl${ZST}`))) {
-        const stem = rolloutStem(p)
-        if (!found.has(stem) || !p.endsWith(ZST)) found.set(stem, p)
+        const stem = path.basename(rolloutStem(p))
+        const prev = found.get(stem)
+        // Prefer active `sessions` over `archived_sessions` on ties, and plain `.jsonl` over `.jsonl.zst` across both.
+        if (!prev || (prev.endsWith(ZST) && !p.endsWith(ZST))) found.set(stem, p)
       }
     }
   }
-  walk(root, 0)
+  for (const r of roots) walk(r, 0)
   return [...found.values()]
 }
 
@@ -482,7 +509,24 @@ export async function listSessions({ home = os.homedir(), days = 90, now = Date.
   return newestOnce(out).slice(0, MAX_LIST)
 }
 
-/** One session with its messages (the last 80, each cut at 6000 characters); null when it is not there. */
+/** Keeps at most `max` messages: when trimming a long session, preserves the first user message (original goal)
+ *  plus the latest `max - 1` messages. Pure. */
+export function selectMessages(messages, max = MAX_MESSAGES) {
+  if (max <= 0) return { messages: [], cut: messages.length, keptFirst: false }
+  if (messages.length <= max) return { messages, cut: 0, keptFirst: false }
+  const tailStart = messages.length - max
+  const firstUser = messages.findIndex((m) => m.role === 'user')
+  if (max > 1 && firstUser >= 0 && firstUser < tailStart) {
+    return {
+      messages: [messages[firstUser], ...messages.slice(-(max - 1))],
+      cut: messages.length - max,
+      keptFirst: true,
+    }
+  }
+  return { messages: messages.slice(-max), cut: messages.length - max, keptFirst: false }
+}
+
+/** One session with its messages (first user message + latest up to 200, each cut at 6000 characters); null when missing. */
 export async function showSession(engine, id, { home = os.homedir() } = {}) {
   if (!/^[\w-]{8,80}$/.test(id ?? '')) return null
   let r = null
@@ -508,8 +552,9 @@ export async function showSession(engine, id, { home = os.homedir() } = {}) {
     }
   }
   if (!r) return null
-  const messages = r.messages.slice(-MAX_MESSAGES).map((m) => ({ ...m, text: clip(m.text) }))
-  return { ...r.meta, home, messages, cut: Math.max(0, r.messages.length - messages.length) }
+  const picked = selectMessages(r.messages, MAX_MESSAGES)
+  const messages = picked.messages.map((m) => ({ ...m, text: clip(m.text) }))
+  return { ...r.meta, home, messages, cut: picked.cut, ...(picked.keptFirst ? { keptFirst: true } : {}) }
 }
 
 /** `taskdesk sessions list|show …` (JSON always). */

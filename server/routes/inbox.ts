@@ -202,10 +202,7 @@ export async function search(person: string | null, q: string): Promise<{ q: str
           const sq = s.channel === 'slack' ? slackQuery(q) : gmailQuery(q);
           if (!sq) return [];
           const r = await searchInCode(person, s, sq);
-          if (!r.ok) {
-            errors.push({ source: s.id, error: r.error ?? 'failed' });
-            return [];
-          }
+          if (!r.ok) errors.push({ source: s.id, error: r.error ?? 'failed' });
           const hits: RemoteHit[] = [];
           for (const h of r.hits ?? []) {
             const thread = byExt.get(`${s.id}|${h.ext}`);
@@ -213,6 +210,10 @@ export async function search(person: string | null, q: string): Promise<{ q: str
             const snoozed = (thread?.snoozeUntil ?? 0) > now;
             if (parsed.in === 'snoozed' && !snoozed) continue;
             if (parsed.excludeLater && snoozed) continue;
+            // Gmail applies its own folder query. Slack returns text matches without Dreamshift's Inbox or Archive state.
+            if (s.channel === 'slack' && (parsed.in === 'inbox' || parsed.in === 'done')) {
+              if (!thread || snoozed || (thread.state === 'done') !== (parsed.in === 'done')) continue;
+            }
             hits.push({ ...h, source: s.id, ...(thread ? { known: thread.id } : {}) });
           }
           return hits;

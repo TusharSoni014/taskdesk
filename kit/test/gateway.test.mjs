@@ -376,8 +376,11 @@ test('the port: --port, then TASKDESK_KIT_GATEWAY_PORT, then gateway.json, then 
   assert.throws(() => gw.gatewayPort({ env: 'x' }), /TASKDESK_KIT_GATEWAY_PORT: not a port/)
   const envFile = path.join(root, 'gateway.env')
   fs.writeFileSync(envFile, '# port\nTASKDESK_KIT_GATEWAY_PORT=7395\n')
-  assert.equal(gw.envFilePort(envFile), '7395', 'what the template unit reads, the CLI reads too')
+  assert.equal(gw.envFilePort(envFile), '7395', 'the gateway and the CLI read the port from gateway.env themselves')
   assert.equal(gw.envFilePort(path.join(root, 'none.env')), undefined)
+  // systemd reads an EnvironmentFile as root: one in the person's home would hand them any root-only file they link there.
+  const unit = fs.readFileSync(new URL('../../deploy/taskdesk-gateway@.service', import.meta.url), 'utf8')
+  assert.doesNotMatch(unit, /^\s*EnvironmentFile\s*=.*(%i|%h|\/home\/)/m)
 })
 
 test('validRedirect: https anywhere, http only on this machine', () => {
@@ -1197,4 +1200,11 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
   } finally {
     await g.close()
   }
+})
+
+test('a login error saved for the status line is cut at 300 without half an emoji', () => {
+  const store = gw.storeAt(own({}), 'alice')
+  store.saveLogin('em', { serverUrl: 'https://example.com', clientId: 'c', accessToken: 'at', refreshToken: 'rt', expiresAt: Date.now() + 3600e3 })
+  gw.noteError(store, 'em', `${'e'.repeat(299)}📅tail`)
+  assert.equal(store.logins().em.error.length, 299)
 })

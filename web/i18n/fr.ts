@@ -125,7 +125,7 @@ export const FR_CORE: Record<string, string> = {
   'Add an account by ID': 'Ajouter un compte par identifiant',
   "Agent's folder for this chat": 'Dossier de l’agent pour cette discussion',
   'Automatic updates': 'Mises à jour automatiques',
-  'Bring Taskdesk to the front when a chat needs you': 'Mettre Dreamshift au premier plan quand une discussion vous attend',
+  'Bring Dreamshift to the front when a chat needs you': 'Mettre Dreamshift au premier plan quand une discussion vous attend',
   'Channel': 'Canal',
   'Releases only, the safest choice': 'Versions publiées uniquement, le choix le plus sûr',
   'Tested builds a few days before stable': 'Versions testées, quelques jours avant la version stable',
@@ -299,6 +299,7 @@ export const FR_CORE: Record<string, string> = {
   'Scheduled: edit schedule': 'Planifiées : modifier la planification',
   'Scheduled: delete schedule': 'Planifiées : supprimer la planification',
   'Back to Scheduled': 'Retour dans Planifiées',
+  'Send this chat back to Bots; its wake-ups go on · E': 'Renvoyer cette discussion aux Bots ; ses routines continuent · E',
   'Send this chat back to Scheduled; its runs go on · E': 'Renvoyer cette discussion dans Planifiées ; ses exécutions continuent · E',
   // To-dos page: whose to-dos (web/issues.ts WHO)
   'Mine': 'Les miennes',

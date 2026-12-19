@@ -58,7 +58,7 @@ when the iPhone is unlocked and on the same Wi-Fi as the Mac.
 
 ## Pair it with your Dreamshift
 
-In the web UI of your server press `⇧I` (or ⌘K → "Connect phone", Settings › Environments › Dreamshift network › Add a
+In the web UI of your server press `⇧I` (or ⌘K → "Connect phone", Settings › Environments › Add › Add
 phone) and scan the phone code on the app's first screen: one scan joins the Dreamshift network and pairs. When the camera
 cannot scan, "Paste the code instead" takes the copied link. `TASKDESK_PAIR='taskdesk://join?…'` with that code pairs
 right after `pnpm mobile:install`; without it (`skip`, the default) the app keeps the pairing it has. An old Tailscale
@@ -100,7 +100,7 @@ The web UI and the desktop app can notify you too (⌘K → "Browser notificatio
   with the shared text, links and files attached; an existing chat opens with the files attached and the text in the
   reply box, so you write your message there (an archived chat or one in Later comes back when you send). The Android app's
   share target does the same (the search rule is `web/sharetargets.ts`). The share extension
-  (`ios/TaskdeskShare`) hands them to the app through an App Group (`group.<bundle id>`, `ios/Taskdesk/ShareInbox.swift`),
+  (`ios/DreamshiftShare`) hands them to the app through an App Group (`group.<bundle id>`, `ios/Dreamshift/ShareInbox.swift`),
   which the signed builds (TestFlight, `pnpm mobile:install` with push) register by themselves; a build without
   entitlements has no share target.
 
@@ -110,7 +110,7 @@ The web UI and the desktop app can notify you too (⌘K → "Browser notificatio
 - **"No paired iPhone or iPad found":** unlock it and connect the cable; the first time, trust the Mac on the iPhone and
   open Xcode › Window › Devices once.
 - **The app says "Offline":** the server's relay (443/tcp) is not reachable from the phone's network,
-  or the phone was removed in Settings › Environments › Dreamshift network; connect again with a new phone code (⇧I on the server).
+  or the phone was removed in Settings › Environments; connect again with a new phone code (⇧I on the server).
 - **The app stopped opening after a week:** a free Apple ID signs for 7 days. Run `pnpm mobile:install` again.
 - **Two Dreamshift apps on the iPhone:** you installed under two bundle ids. Keep one `TASKDESK_BUNDLE_ID` and delete
   the other app.
